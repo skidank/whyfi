@@ -110,9 +110,10 @@ if ($makepri) {
         & $makepri.FullName dump /if $_.FullName /of "$env:TEMP\$($_.BaseName).xml" /o | Out-Null
         $x = Get-Content "$env:TEMP\$($_.BaseName).xml" -Raw
         Write-Host "PRI $($_.Name): $($x.Length) chars, InfoBar mentions: $(([regex]::Matches($x, 'InfoBar')).Count), MUX resources: $(([regex]::Matches($x, 'Microsoft.UI.Xaml')).Count)"
-        ([regex]::Matches($x, 'name="[^"]*InfoBar[^"]*"') | Select-Object -First 5).Value | ForEach-Object { Write-Host "   $_" }
+        [regex]::Matches($x, 'name="[^"]*InfoBar[^"]*"') | Select-Object -First 5 | ForEach-Object { Write-Host "   $($_.Value)" }
     }
 }
+Get-ChildItem $out -Filter *.pri -Recurse | Select-Object -First 0 | Out-Null
 foreach ($exp in 'noopen', 'noicon', 'informational') {
     Remove-Item $log -ErrorAction SilentlyContinue
     $env:WHYFI_EXP = $exp; $env:WHYFI_TRACE = '1'
