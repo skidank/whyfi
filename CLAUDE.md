@@ -41,7 +41,7 @@ Put new logic in `WhyFiCore` with tests where possible; keep the app layer thin.
 - `Scorer`'s `noiseFloorDBm` is per 20 MHz; scoring scales it by channel width. `Session.noiseFloor` normalizes the link's measured noise to 20 MHz.
 - Saved `locations.json` must keep decoding across releases: `ChannelScore.init(from:)` uses `decodeIfPresent` for anything added later, and `LocationStore` moves an unreadable file aside instead of overwriting it.
 - Windows' WLAN API (per its docs; not yet seen on hardware) reports no channel width, channel number or noise: the bridge maps centre frequency to a channel, and the core infers width from the HT/VHT/HE/EHT operation IEs (`ChannelPlan.inferredWidth`).
-- An unpackaged WinUI app needs `App.xaml`: without any XAML the build makes no resource index (`.pri`), and `XamlControlsResources` fails at startup.
+- An unpackaged WinUI app needs `App.xaml` and `EnableMsixTooling`, or the build makes no resource index (`WhyFi.pri`): without XAML, `XamlControlsResources` fails at startup; without the tooling, the app fails fast on its first frame (no built-in control styles). A self-test that exits before the first frame misses this.
 - Synthetic clicks via accessibility automation don't trigger `SpatialTapGesture` on the spectrum `Canvas`; test spectrum click and hover with a real mouse.
 
 ## Privacy

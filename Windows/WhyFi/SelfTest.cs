@@ -4,9 +4,9 @@ using Microsoft.UI.Xaml.Controls;
 namespace WhyFi;
 
 /// `WhyFi.exe --self-test`, run by CI on the packaged app: runs a canned sweep through the Swift bridge, renders
-/// the real main window from the result (so the Windows App SDK runtime and every view load), opens the Wi-Fi
-/// API (so its bindings resolve), and exits 0 on success. Needs no Wi-Fi. Writes what it did to
-/// %TEMP%\whyfi.log, since a GUI app has no console.
+/// the real main window from the result and waits for its first frame (so the Windows App SDK runtime, every view
+/// and the control styles load), opens the Wi-Fi API (so its bindings resolve), and exits 0 on success. Needs no
+/// Wi-Fi. Writes what it did to %TEMP%\whyfi.log, since a GUI app has no console.
 static class SelfTest
 {
     static readonly string LogPath = Path.Combine(Path.GetTempPath(), "whyfi.log");
@@ -16,27 +16,52 @@ static class SelfTest
 
     public static Window Run()
     {
-        Window window = new Window { Content = new TextBlock { Text = "WhyFi self-test" } };
-        var code = 0;
         try
         {
             var state = Check();
             var main = new MainWindow(startLoops: false);
             main.Show(state);
+            // Control templates and styles only load when a frame is laid out, so wait for the first one:
+            // a missing style fails fast there, and the test then exits non-zero.
+            ((FrameworkElement)main.Content).Loaded += (_, _) =>
+            {
+                EventHandler<object>? rendered = null;
+                rendered = (_, _) =>
+                {
+                    Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= rendered;
+                    Finish(() =>
+                    {
+                        Log("main window rendered");
+                        CheckWlanBindings();
+                    });
+                };
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += rendered;
+            };
             main.Activate();
-            window = main;
-            Log("main window rendered");
-            CheckWlanBindings();
-            Log("PASS");
+            return main;
         }
         catch (Exception e)
         {
             Log($"FAIL: {e}");
-            code = 1;
+            Environment.Exit(1);
+            throw;
         }
-        // The generated entry point has no exit code to return, so leave directly.
-        Environment.Exit(code);
-        return window;
+    }
+
+    /// The generated entry point has no exit code to return, so leave directly.
+    static void Finish(Action rest)
+    {
+        try
+        {
+            rest();
+            Log("PASS");
+            Environment.Exit(0);
+        }
+        catch (Exception e)
+        {
+            Log($"FAIL: {e}");
+            Environment.Exit(1);
+        }
     }
 
     /// Opening the Wi-Fi API resolves its P/Invoke bindings. The CI runner has no Wi-Fi (the WLAN service may not

@@ -20,7 +20,7 @@ public sealed record ScanResult(List<RawBss> Entries, Dictionary<string, string>
 public sealed partial class WlanScanner : IDisposable
 {
     const string Wlan = "wlanapi.dll";
-    const uint ErrorSuccess = 0, ErrorAccessDenied = 5, ErrorInvalidState = 5023;
+    const uint ErrorSuccess = 0, ErrorAccessDenied = 5, ErrorServiceNotActive = 1062, ErrorInvalidState = 5023;
     const uint SourceAcm = 0x8, ScanComplete = 7, ScanFail = 8;
     const uint OpcodeCurrentConnection = 7;
     const uint BssTypeAny = 3;
@@ -75,11 +75,16 @@ public sealed partial class WlanScanner : IDisposable
         }
     }
 
+    const string NoAdapterMessage = "No Wi-Fi adapter found. WhyFi needs one to scan; it keeps checking.";
+
     static void Check(uint code, string what)
     {
         if (code == ErrorSuccess) return;
         if (code == ErrorAccessDenied)
             throw new ScanException(ScanErrorKind.AccessDenied, "Windows denied Wi-Fi scan data. Location access is off for desktop apps.");
+        // The WLAN AutoConfig service isn't running, which is what a PC without a Wi-Fi adapter usually looks like.
+        if (code == ErrorServiceNotActive)
+            throw new ScanException(ScanErrorKind.NoInterface, NoAdapterMessage + " (The WLAN AutoConfig service isn't running.)");
         throw new ScanException(ScanErrorKind.Failed, $"Couldn't {what} (error {code}).");
     }
 
@@ -106,7 +111,7 @@ public sealed partial class WlanScanner : IDisposable
         {
             // WLAN_INTERFACE_INFO_LIST: DWORD count, DWORD index, then WLAN_INTERFACE_INFO (GUID first).
             var count = Marshal.ReadInt32(list);
-            if (count == 0) throw new ScanException(ScanErrorKind.NoInterface, "No Wi-Fi adapter found.");
+            if (count == 0) throw new ScanException(ScanErrorKind.NoInterface, NoAdapterMessage);
             return Marshal.PtrToStructure<Guid>(list + 8);
         }
         finally { WlanFreeMemory(list); }

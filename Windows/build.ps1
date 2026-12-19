@@ -69,7 +69,7 @@ Write-Host "Bundled native DLLs: $($copied.Keys -join ', ')"
 
 # 4. The folder must hold everything a clean PC lacks. The CI runner has the MSVC runtime and the Swift
 #    toolchain installed, so the smoke test alone can't catch these missing.
-$required = 'WhyFi.exe', 'WhyFiBridge.dll', 'oui.tsv', 'swiftCore.dll', 'vcruntime140.dll',
+$required = 'WhyFi.exe', 'WhyFi.pri', 'WhyFiBridge.dll', 'oui.tsv', 'swiftCore.dll', 'vcruntime140.dll',
             'Microsoft.WindowsAppRuntime.dll', 'Microsoft.UI.Xaml.dll'
 $missing = $required | Where-Object { -not (Test-Path (Join-Path $out $_)) }
 if ($missing) { throw "Missing from the package: $($missing -join ', ')" }
