@@ -2,7 +2,8 @@
 # Foundation-only core stays portable. The scanner and app are macOS-only and
 # are left out of the package on other platforms (see Package.swift).
 #
-# Swift 6.4 or newer is needed: Swift 6.2 fails to type-check one test.
+# Swift 6.4 or newer: the open-source Swift 6.2 toolchain (tried on Linux)
+# fails to type-check one test that Xcode's 6.2 accepts.
 # Third-party actions are pinned by commit SHA (tag in the trailing comment).
 name: Windows core
 
