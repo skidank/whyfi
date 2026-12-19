@@ -37,8 +37,22 @@ WhyFi can only measure what your Mac hears, so run it near where your AP sits, o
 ## Requirements
 
 - macOS 26 or later
-- Xcode 26 or later (Swift 6.2 toolchain), or the matching Command Line Tools
+- To build from source: Xcode 26 or later (Swift 6.2 toolchain), or the matching Command Line Tools
 - A Mac with Wi-Fi. 6 GHz scanning needs a Wi-Fi 6E (or newer) card.
+
+## Install
+
+Download the latest build from the
+[Releases page](https://github.com/skidank/whyfi/releases).
+
+Unzip `WhyFi-macOS-<version>.zip` and move `WhyFi.app` to Applications. The app
+isn't notarized by Apple, so the first launch is blocked ("Apple could not
+verify…"). Either open **System Settings ▸ Privacy & Security**, scroll down and
+click **Open Anyway**, or run once in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/WhyFi.app
+```
 
 ## Building
 
@@ -69,7 +83,17 @@ macOS ties that permission to the app's code signature, so the Makefile signs th
 - Otherwise the app is signed ad-hoc. It still works, but macOS may ask for Location access again after each rebuild.
 - To pick an identity explicitly: `make build IDENTITY="Apple Development: Your Name (TEAMID)"`.
 
+Release downloads are signed ad-hoc, so updating to a new release may ask for Location access again.
+
 If you denied access, re-enable it in System Settings ▸ Privacy & Security ▸ Location Services, or reset it with `tccutil reset Location com.skidank.WhyFi`.
+
+### Releases
+
+Pushing a version tag (`git tag v1.2.3 && git push origin v1.2.3`) runs
+[`.github/workflows/release.yml`](.github/workflows/release.yml): it runs the
+tests, builds a universal (Apple silicon + Intel) app stamped with the tag's
+version, and attaches it to a **draft** GitHub Release, which is published by
+hand after a check.
 
 ## Project layout
 

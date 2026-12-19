@@ -1,0 +1,71 @@
+# Builds the app when a version tag (v1.2.3) is pushed and attaches it to a
+# *draft* GitHub Release. The draft is published by hand after a look: the app
+# is ad-hoc signed and not notarized, so a human should see it before anyone
+# downloads it.
+#
+# Third-party actions are pinned by commit SHA (tag in the trailing comment):
+# what builds the shipped binary must not change underneath us.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' is not of the form vX.Y.Z"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: version
+    # The package targets macOS 26 with Swift 6.2, which needs the Xcode 26 SDK.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Unit tests
+        run: make test
+      - name: Build universal app
+        # No signing identity on the runner, so the Makefile falls back to ad-hoc.
+        run: make build VERSION=${{ needs.version.outputs.version }}
+      - name: Zip
+        run: ditto -c -k --keepParent build/WhyFi.app "WhyFi-macOS-${{ needs.version.outputs.version }}.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: WhyFi-macOS-*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [version, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --generate-notes \
+            --title "WhyFi ${TAG#v}"
