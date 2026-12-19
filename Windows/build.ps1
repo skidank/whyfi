@@ -114,7 +114,7 @@ if ($makepri) {
     }
 }
 Get-ChildItem $out -Filter *.pri -Recurse | Select-Object -First 0 | Out-Null
-foreach ($exp in 'noopen', 'noicon', 'informational') {
+foreach ($exp in 'noloops') {
     Remove-Item $log -ErrorAction SilentlyContinue
     $env:WHYFI_EXP = $exp; $env:WHYFI_TRACE = '1'
     $q = Start-Process (Join-Path $out 'WhyFi.exe') -PassThru
@@ -123,6 +123,15 @@ foreach ($exp in 'noopen', 'noicon', 'informational') {
     if (-not $gone) { $q.Kill(); $q.WaitForExit() }
     Write-Host "EXP $exp -> $(if ($gone) { "CRASHED $($q.ExitCode)" } else { 'stayed up' })"
     if (Test-Path $log) { Get-Content $log | Where-Object { $_ -match 'TRACE (ShowInfo|IsOpen|resource|binding)' } | Select-Object -First 6 | Write-Host }
+}
+$cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
+Write-Host "CDB: $cdb"
+if ($cdb) {
+    $env:WHYFI_TRACE = '1'
+    $dbg = Start-Process $cdb.FullName -ArgumentList @('-g', '-G', '-logo', "$env:TEMP\cdb.txt", '-c', '"g; .echo CRASHED; !analyze -v; .exr -1; kn 40; q"', (Join-Path $out 'WhyFi.exe')) -PassThru
+    $env:WHYFI_TRACE = $null
+    if (-not $dbg.WaitForExit(240000)) { $dbg.Kill(); Write-Host 'cdb timed out' }
+    Get-Content "$env:TEMP\cdb.txt" | Select-Object -Last 250 | ForEach-Object { Write-Host "CDB| $_" }
 }
 if ($exited) {
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started } -ErrorAction SilentlyContinue |

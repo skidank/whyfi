@@ -26,7 +26,7 @@ public partial class App : Application
             _window = SelfTest.Run();
             return;
         }
-        _window = new MainWindow();
+        _window = new MainWindow(startLoops: Environment.GetEnvironmentVariable("WHYFI_EXP") != "noloops");
         _window.Activate();
     }
 }
