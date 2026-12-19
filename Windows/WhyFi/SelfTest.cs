@@ -17,18 +17,19 @@ static class SelfTest
     {
         var window = new Window { Content = new TextBlock { Text = "WhyFi self-test" } };
         window.Activate();
+        var code = 0;
         try
         {
             Check();
             Log("PASS");
-            App.ExitCode = 0;
         }
         catch (Exception e)
         {
             Log($"FAIL: {e}");
-            App.ExitCode = 1;
+            code = 1;
         }
-        Application.Current.Exit();
+        // The generated entry point has no exit code to return, so leave directly.
+        Environment.Exit(code);
         return window;
     }
 
