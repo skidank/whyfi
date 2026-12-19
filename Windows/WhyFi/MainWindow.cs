@@ -400,6 +400,6 @@ public sealed class MainWindow : Window
             ("Security", WlanLayout.Security(c.SecurityEnabled, c.AuthAlgorithm).Label),
         };
         foreach (var (k, v) in rows)
-            _connectionPanel.Children.Add(Row([(k, 110), (v, 340)], [k, v]));
+            _connectionPanel.Children.Add(Row([(k, 110), (v, 340)], new[] { k, v }));
     }
 }
