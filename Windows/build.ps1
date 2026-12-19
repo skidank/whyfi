@@ -89,6 +89,23 @@ if (Test-Path $log) { Get-Content $log | Write-Host } else { Write-Host '(no sel
 if ($code -ne 0) { throw "Self-test failed (exit $code)" }
 if (-not (Test-Path $log) -or -not (Select-String -Path $log -Pattern 'PASS' -Quiet)) { throw 'Self-test exited 0 without reporting PASS' }
 
+# 5b. Normal launch: the CI runner has no Wi-Fi adapter, so the app must stay up and report that, not exit.
+Remove-Item $log -ErrorAction SilentlyContinue
+$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch 'swift' }) -join ';'
+try {
+    Write-Host '==> Launch test (WhyFi.exe with no Wi-Fi, 30 s)'
+    $started = Get-Date
+    $p = Start-Process (Join-Path $out 'WhyFi.exe') -PassThru
+    $exited = $p.WaitForExit(30000)
+    if (-not $exited) { $p.Kill(); $p.WaitForExit() }
+} finally { $env:PATH = $savedPath }
+if (Test-Path $log) { Get-Content $log | Write-Host }
+if ($exited) {
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started } -ErrorAction SilentlyContinue |
+        Where-Object { $_.Message -match 'WhyFi' } | ForEach-Object { Write-Host "[$($_.ProviderName) $($_.Id)] $($_.Message)" }
+    throw "WhyFi exited on its own after launch (exit $($p.ExitCode))"
+}
+
 # 6. Zip.
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $out -DestinationPath $zip
