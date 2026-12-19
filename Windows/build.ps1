@@ -102,6 +102,27 @@ try {
     if (-not $exited) { $p.Kill(); $p.WaitForExit() }
 } finally { $env:PATH = $savedPath }
 if (Test-Path $log) { Get-Content $log | Write-Host }
+# TEMP diagnostics
+Get-ChildItem $out -Recurse -Filter *.pri | ForEach-Object { Write-Host "PRI: $($_.FullName) $($_.Length)" }
+$makepri = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter makepri.exe -ErrorAction SilentlyContinue | Where-Object FullName -match 'x64' | Select-Object -First 1
+if ($makepri) {
+    Get-ChildItem $out -Filter *.pri | ForEach-Object {
+        & $makepri.FullName dump /if $_.FullName /of "$env:TEMP\$($_.BaseName).xml" /o | Out-Null
+        $x = Get-Content "$env:TEMP\$($_.BaseName).xml" -Raw
+        Write-Host "PRI $($_.Name): $($x.Length) chars, InfoBar mentions: $(([regex]::Matches($x, 'InfoBar')).Count), MUX resources: $(([regex]::Matches($x, 'Microsoft.UI.Xaml')).Count)"
+        ([regex]::Matches($x, 'name="[^"]*InfoBar[^"]*"') | Select-Object -First 5).Value | ForEach-Object { Write-Host "   $_" }
+    }
+}
+foreach ($exp in 'noopen', 'noicon', 'informational') {
+    Remove-Item $log -ErrorAction SilentlyContinue
+    $env:WHYFI_EXP = $exp; $env:WHYFI_TRACE = '1'
+    $q = Start-Process (Join-Path $out 'WhyFi.exe') -PassThru
+    $env:WHYFI_EXP = $null; $env:WHYFI_TRACE = $null
+    $gone = $q.WaitForExit(12000)
+    if (-not $gone) { $q.Kill(); $q.WaitForExit() }
+    Write-Host "EXP $exp -> $(if ($gone) { "CRASHED $($q.ExitCode)" } else { 'stayed up' })"
+    if (Test-Path $log) { Get-Content $log | Where-Object { $_ -match 'TRACE (ShowInfo|IsOpen|resource|binding)' } | Select-Object -First 6 | Write-Host }
+}
 if ($exited) {
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started } -ErrorAction SilentlyContinue |
         Where-Object { $_.Message -match 'WhyFi' } | ForEach-Object { Write-Host "[$($_.ProviderName) $($_.Id)] $($_.Message)" }

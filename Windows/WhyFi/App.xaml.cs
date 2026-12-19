@@ -13,6 +13,8 @@ public partial class App : Application
         if (Environment.GetEnvironmentVariable("WHYFI_TRACE") == "1")
         {
             AppDomain.CurrentDomain.FirstChanceException += (_, e) => SelfTest.Log($"TRACE first-chance: {e.Exception.GetType()}: {e.Exception.Message}\n{Environment.StackTrace}");
+            DebugSettings.XamlResourceReferenceFailed += (_, e) => SelfTest.Log($"TRACE resource failed: {e.Message}");
+            DebugSettings.BindingFailed += (_, e) => SelfTest.Log($"TRACE binding failed: {e.Message}");
             AppDomain.CurrentDomain.UnhandledException += (_, e) => SelfTest.Log($"TRACE domain unhandled: {e.ExceptionObject}");
         }
     }

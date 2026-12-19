@@ -176,7 +176,13 @@ public sealed class MainWindow : Window
             Content = settingsButton,
             Command = new OpenLocationSettings(),
         };
+        var exp = Environment.GetEnvironmentVariable("WHYFI_EXP");
+        SelfTest.Log($"TRACE ShowInfo exp={exp}");
+        if (exp == "noicon") _info.IsIconVisible = false;
+        if (exp == "informational") _info.Severity = InfoBarSeverity.Informational;
+        if (exp == "noopen") return;
         _info.IsOpen = true;
+        SelfTest.Log("TRACE IsOpen set");
     }
 
     /// Clears scan messages; a missing vendor table stays reported.
