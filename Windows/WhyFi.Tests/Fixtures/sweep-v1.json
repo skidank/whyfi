@@ -1,0 +1,42 @@
+{
+ "version": 1,
+ "time": 1766160000.5,
+ "observations": [
+  {
+   "bssid": "02:00:00:00:00:01",
+   "ssid": "Example",
+   "rssi": -50,
+   "frequencyMHz": 5180,
+   "beaconInterval": 100,
+   "security": "WPA2",
+   "ieData": "PRYkBQAAAAAAAAAAAAAAAAAAAAAAAAAAwAMBKgALBQMAMwAALRoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL8MAAAAAAAAAAAAAAAA"
+  },
+  {
+   "bssid": "00:1A:2B:00:00:02",
+   "ssid": "Home",
+   "rssi": -40,
+   "frequencyMHz": 2437,
+   "beaconInterval": 100,
+   "security": "WPA3",
+   "ieData": "PRYGAAAAAAAAAAAAAAAAAAAAAAAAAAAALRoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  {
+   "bssid": "02:00:00:00:00:03",
+   "ssid": null,
+   "rssi": -80,
+   "frequencyMHz": 6135,
+   "beaconInterval": 100,
+   "security": null,
+   "ieData": null
+  },
+  {
+   "bssid": "02:00:00:00:00:09",
+   "ssid": "Elsewhere",
+   "rssi": -70,
+   "frequencyMHz": 4940,
+   "beaconInterval": 100,
+   "security": null,
+   "ieData": null
+  }
+ ]
+}

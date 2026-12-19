@@ -112,3 +112,56 @@ import Testing
         #expect(String(cString: s) == "")
     }
 }
+
+/// The Windows app's tests parse Windows/WhyFi.Tests/Fixtures/state-v1.json, the state this bridge produces for
+/// sweep-v1.json. This keeps both sides of the schema in step. Regenerate with WHYFI_UPDATE_FIXTURE=1 after a
+/// deliberate schema change, and update the schema in docs/design/windows-app.md with it.
+@Suite struct BridgeContractTests {
+    static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "Windows/WhyFi.Tests/Fixtures")
+
+    @Test func stateMatchesWindowsFixture() throws {
+        let h = whyfi_create("001A2B\tUbiquiti\n")
+        defer { whyfi_destroy(h) }
+        let sweep = try String(contentsOf: Self.fixtures.appending(path: "sweep-v1.json"), encoding: .utf8)
+        let r = sweep.withCString { whyfi_apply_sweep(h, $0) }
+        defer { whyfi_free(r) }
+        #expect(String(cString: r).contains(#""rejected":1"#))
+        let l = #"{"version":1,"ssid":"Home","bssid":"00:1a:2b:00:00:02"}"#.withCString { whyfi_update_link(h, $0) }
+        whyfi_free(l)
+
+        let out = whyfi_state(h)
+        defer { whyfi_free(out) }
+        let produced = try JSONSerialization.jsonObject(with: Data(String(cString: out).utf8))
+        let path = Self.fixtures.appending(path: "state-v1.json")
+        if ProcessInfo.processInfo.environment["WHYFI_UPDATE_FIXTURE"] == "1" {
+            try JSONSerialization.data(withJSONObject: produced, options: [.prettyPrinted, .sortedKeys]).write(to: path)
+        }
+        let expected = try JSONSerialization.jsonObject(with: Data(contentsOf: path))
+        #expect(Self.same(produced, expected))
+    }
+
+    /// Structural equality with a small tolerance on numbers: the Windows C runtime's log10 and pow may differ
+    /// from macOS's in the last bits.
+    static func same(_ a: Any, _ b: Any, at path: String = "$") -> Bool {
+        switch (a, b) {
+        case let (x as [String: Any], y as [String: Any]):
+            guard Set(x.keys) == Set(y.keys) else { Issue.record("keys differ at \(path)"); return false }
+            return x.keys.allSatisfy { same(x[$0]!, y[$0]!, at: "\(path).\($0)") }
+        case let (x as [Any], y as [Any]):
+            guard x.count == y.count else { Issue.record("count differs at \(path)"); return false }
+            return zip(x, y).enumerated().allSatisfy { same($1.0, $1.1, at: "\(path)[\($0)]") }
+        case let (x as String, y as String):
+            if x != y { Issue.record("\(path): \(x) != \(y)") }
+            return x == y
+        case let (x as NSNumber, y as NSNumber):
+            let ok = abs(x.doubleValue - y.doubleValue) <= 1e-9 * max(1, abs(y.doubleValue))
+            if !ok { Issue.record("\(path): \(x) != \(y)") }
+            return ok
+        default:
+            let ok = (a is NSNull) && (b is NSNull)
+            if !ok { Issue.record("\(path): \(a) != \(b)") }
+            return ok
+        }
+    }
+}

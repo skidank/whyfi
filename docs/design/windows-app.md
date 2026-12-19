@@ -1,6 +1,6 @@
 # WhyFi for Windows: design
 
-Status: approved by Mike 2026-12-19. Phase 1 in progress.
+Status: approved 2026-12-19. Phase 1 in progress.
 
 ## Scope
 
@@ -8,8 +8,8 @@ Status: approved by Mike 2026-12-19. Phase 1 in progress.
 - **In:** a Windows scanner; a Windows UI; a bridge so the Windows UI uses the existing Swift core; moving the Mac app's platform-neutral session logic into the core so both apps share it; inferring channel width from beacon IEs in the core (Windows doesn't report width); CI and release packaging for Windows.
 - **Out:** code signing or a Microsoft Store listing, an installer (MSI/MSIX), auto-update, ARM64-native builds (x64 runs under emulation on ARM Windows), any change to how channels are scored.
 - **Delivery:** two phases, each its own PR.
-  - **Phase 1 done when:** a `vX.Y.Z` tag produces a draft release with both `WhyFi-macOS-X.Y.Z.zip` and `WhyFi-Windows-x64-X.Y.Z.zip`; on a real Windows 11 PC the Windows app scans, lists networks and recommends channels matching the Mac app in the same room, checked by Mike; the Mac app behaves exactly as before.
-  - **Phase 2 done when:** the Windows app has the remaining Mac features (below), checked by Mike.
+  - **Phase 1 done when:** a `vX.Y.Z` tag produces a draft release with both `WhyFi-macOS-X.Y.Z.zip` and `WhyFi-Windows-x64-X.Y.Z.zip`; on a real Windows 11 PC the Windows app scans, lists networks and recommends channels matching the Mac app in the same room, checked by hand; the Mac app behaves exactly as before.
+  - **Phase 2 done when:** the Windows app has the remaining Mac features (below), checked by hand.
 
 ## Settled decisions
 
@@ -26,7 +26,7 @@ The same product as the Mac app, so the README's feature list applies.
 Differences from the Mac, all caused by what Windows reports:
 
 - **No noise reading.** Windows' Wi-Fi API gives none, so scoring uses the default noise floor (−95 dBm per 20 MHz), which the core already falls back to when noise is 0. The connection panel shows no noise or SNR.
-- **Bands shown.** Windows has no call listing the channels the card may use. The app uses the core's default candidates and shows a band once the card has heard any network on it. Consequence: a 6 GHz-capable PC in a home with no 6 GHz neighbours shows no 6 GHz recommendations, even though an empty 6 GHz band is the best answer. (Decision for Mike; the alternative, always showing 6 GHz, gives all-A grades on PCs whose card can't hear 6 GHz.)
+- **Bands shown.** Windows has no call listing the channels the card may use. The app uses the core's default candidates and shows a band once the card has heard any network on it. Consequence: a 6 GHz-capable PC in a home with no 6 GHz neighbours shows no 6 GHz recommendations, even though an empty 6 GHz band is the best answer. (Decided at design review; the alternative, always showing 6 GHz, gives all-A grades on PCs whose card can't hear 6 GHz.)
 - **Security per network name.** Windows reports security per SSID, not per BSSID, so a BSSID shows its SSID's security, and hidden networks show "—".
 - **Location permission.** On Windows 11 24H2 and later, Windows shows a one-time system prompt, and while location access is off the Wi-Fi calls fail with "access denied". The app then shows a short explanation with a button that opens Settings ▸ Privacy & security ▸ Location. It never reads the location itself.
 - **Unsigned.** The zip is not code-signed, so SmartScreen warns on first launch ("Windows protected your PC" ▸ More info ▸ Run anyway). On PCs where Smart App Control is enforcing, an unsigned app is blocked outright; the README says how to check. The README already has the equivalent note for the unnotarized Mac app.
@@ -120,7 +120,7 @@ State out:
 A `WlanScanner` class wrapping `wlanapi.dll` through P/Invoke, owning one Wlan handle:
 
 - `WlanScan`, then wait for the scan-complete notification (with a timeout), then `WlanGetNetworkBssList`: BSSID, SSID, RSSI, centre frequency, beacon interval, host timestamp and the raw beacon IE bytes, which the core's existing parser reads.
-- **Stale entries:** drivers may keep departed APs in the list. Entries whose host timestamp is older than the scan start are dropped, so the core's staleness logic sees them as missed. If no entry is fresh the sweep counts as a cache hit, as on the Mac. Some drivers may report a zero or differently based timestamp, which would drop everything; so after three sweeps in a row with no fresh entries the app shows a visible message instead of a silently empty table. The real behaviour is checked on Mike's PC in phase 1.
+- **Stale entries:** drivers may keep departed APs in the list. Entries whose host timestamp is older than the scan start are dropped, so the core's staleness logic sees them as missed. If no entry is fresh the sweep counts as a cache hit, as on the Mac. Some drivers may report a zero or differently based timestamp, which would drop everything; so after three sweeps in a row with no fresh entries the app shows a visible message instead of a silently empty table. The real behaviour is checked on a real PC in phase 1.
 - `WlanGetAvailableNetworkList` for security per SSID; `WlanQueryInterface` (current connection) for the link panel.
 - It produces the bridge's sweep JSON and nothing else; all interpretation stays in the core. Conversion is unit-tested with made-up byte fixtures (no real BSSIDs or SSIDs, per the repo's privacy rule).
 
@@ -132,18 +132,18 @@ Views mirror the Mac ones and stay glue: they render the bridge's state document
 
 - **Layout:** `Sources/WhyFiBridge` (Swift), `Windows/WhyFi` (the C# app), `Windows/WhyFi.Tests` (C# tests).
 - **Build:** `swift build -c release --product WhyFiBridge`; `dotnet publish` for win-x64 as an unpackaged, fully self-contained app (`WindowsPackageType=None`, `WindowsAppSDKSelfContained=true`, self-contained .NET), so a clean PC needs nothing installed; copy `WhyFiBridge.dll`, the Swift runtime DLLs it depends on (found transitively, not by a hand list) and the MSVC runtime DLLs next to `WhyFi.exe`; zip the folder.
-- **Smoke test:** CI launches the packaged `WhyFi.exe` with a `--self-test` flag, with the Swift toolchain removed from `PATH`. The app starts its XAML window, loads the bridge, runs a canned sweep through it and exits 0. This catches a missing Swift DLL. The runner already has the MSVC runtime installed, so CI also asserts that the expected MSVC and Windows App SDK DLLs are in the zip; Mike's clean PC is the final check.
-- **CI:** the existing Windows workflow grows to also build the app, run the C# tests and the smoke test, and upload the zip as a workflow artifact on every push. That artifact is how Mike tests a build before any release.
+- **Smoke test:** CI launches the packaged `WhyFi.exe` with a `--self-test` flag, with the Swift toolchain removed from `PATH`. The app starts its XAML window, loads the bridge, runs a canned sweep through it and exits 0. This catches a missing Swift DLL. The runner already has the MSVC runtime installed, so CI also asserts that the expected MSVC and Windows App SDK DLLs are in the zip; a clean PC is the final check.
+- **CI:** the existing Windows workflow grows to also build the app, run the C# tests and the smoke test, and upload the zip as a workflow artifact on every push. That artifact is how a build gets tested a build before any release.
 - **Release:** `release.yml` gets a `windows` job beside `macos` doing the same build with the tag's version stamped in; the `release` job attaches `WhyFi-Windows-x64-X.Y.Z.zip` to the draft. Actions stay pinned by commit SHA. A failing Windows job blocks the whole draft, Mac zip included, so a release never ships one platform silently.
 
 ## What could break
 
-- **Mac regressions from the Session move:** logic moves unchanged, `Session` gets its own tests, and Mike checks the Mac app before the phase 1 merge.
+- **Mac regressions from the Session move:** logic moves unchanged, `Session` gets its own tests, and the Mac app is checked by hand before the phase 1 merge.
 - **Saved locations across platforms and versions:** same format both sides; the core keeps `decodeIfPresent` for later fields and `width` stays decodable as before.
-- **WlanScan throttling and flushing:** handled by the timeout and the per-entry timestamp filter above; actual driver behaviour is checked on Mike's PC in phase 1.
+- **WlanScan throttling and flushing:** handled by the timeout and the per-entry timestamp filter above; actual driver behaviour is checked on a real PC in phase 1.
 
 ## Verification
 
 - Swift: `Session`, frequency mapping, width inference, malformed-IE and bridge tests in `make test` and on Windows CI.
 - C#: scanner conversion tests and the packaged smoke test on Windows CI.
-- By eye: Mike downloads the CI artifact zip to a Windows 11 PC, runs it, and compares networks, widths and recommended channels with the Mac app in the same room. Once per phase.
+- By eye: download the CI artifact zip to a Windows 11 PC, run it, and compare networks, widths and recommended channels with the Mac app in the same room. Once per phase.
