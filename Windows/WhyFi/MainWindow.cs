@@ -316,12 +316,18 @@ public sealed class MainWindow : Window
     void UpdateStatus() => _status.Text = ViewLogic.Status(_state, DateTimeOffset.UtcNow, _lastRejected);
 
     /// Rebuilding a list's items resets its scroll position; this keeps the user where they were.
-    static void KeepScroll(ListView list, Action rebuild)
+    static void KeepScroll(ListView list, bool sameView, Action rebuild)
     {
         var sv = FindScrollViewer(list);
-        var offset = sv?.VerticalOffset ?? 0;
+        var offset = sameView ? sv?.VerticalOffset ?? 0 : 0;
         rebuild();
-        if (sv == null || offset == 0) return;
+        if (sv == null) return;
+        if (offset == 0)
+        {
+            // A different band or width: start at the top.
+            if (!sameView) sv.ChangeView(null, 0, null, disableAnimation: true);
+            return;
+        }
         list.UpdateLayout();
         sv.ChangeView(null, offset, null, disableAnimation: true);
     }
@@ -335,6 +341,9 @@ public sealed class MainWindow : Window
     }
 
     List<string> _bandBoxBands = [];
+    // What each list last showed, so a refresh keeps the scroll position but a band or width switch starts at the top.
+    string? _networksShown;
+    string? _rankingShown;
 
     void Render()
     {
@@ -350,16 +359,19 @@ public sealed class MainWindow : Window
             // Rebuilding closes an open dropdown, so only do it when the set of bands changes.
             _bandBoxBands = heard;
             _bandBox.Items.Clear();
-            foreach (var b in heard) _bandBox.Items.Add(new ComboBoxItem { Tag = b });
+            foreach (var b in heard) _bandBox.Items.Add(new ComboBoxItem { Tag = b, Content = new TextBlock() });
         }
         foreach (ComboBoxItem item in _bandBox.Items)
         {
             var b = (string)item.Tag;
-            item.Content = $"{Bands.Label(b)} ({s.Networks.Count(n => n.Band == b && !n.IsStale)})";
+            // A TextBlock, updated in place: the closed box shows the selected item's own element, whereas a string
+            // Content is copied into the box face only when the selection changes, so its count would go stale.
+            ((TextBlock)item.Content).Text = $"{Bands.Label(b)} ({s.Networks.Count(n => n.Band == b && !n.IsStale)})";
             if (b == _band && !ReferenceEquals(_bandBox.SelectedItem, item)) _bandBox.SelectedItem = item;
         }
 
-        KeepScroll(_networks, () =>
+        var networksView = _band;
+        KeepScroll(_networks, networksView == _networksShown, () =>
         {
             _networks.Items.Clear();
             foreach (var n in s.Networks.Where(n => n.Band == _band).OrderByDescending(n => n.Rssi))
@@ -374,6 +386,7 @@ public sealed class MainWindow : Window
                 _networks.Items.Add(Row(NetworkColumns, cells, n.IsStale ? 0.45 : 1, bold: n.IsOwn));
             }
         });
+        _networksShown = networksView;
 
         RenderRecommendations(s);
         RenderConnection();
@@ -409,7 +422,8 @@ public sealed class MainWindow : Window
         var windowLabel = (_windowBox.SelectedItem as ComboBoxItem)?.Tag as string == "now" ? "Noise rise now" : "Average noise rise";
         _rankingTitle.Text = $"{Bands.Label(_band)} · {width} MHz channels, best first ({windowLabel.ToLowerInvariant()}, {s.WindowSamples} sweeps)";
         var shownBand = _band;
-        KeepScroll(_ranking, () =>
+        var rankingView = $"{_band}/{width}";
+        KeepScroll(_ranking, rankingView == _rankingShown, () =>
         {
             _ranking.Items.Clear();
             var rank = 1;
@@ -425,6 +439,7 @@ public sealed class MainWindow : Window
                 _ranking.Items.Add(Row(RankingColumns, cells, bold: rank == 2));
             }
         });
+        _rankingShown = rankingView;
     }
 
     void RenderConnection()
