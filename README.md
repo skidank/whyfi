@@ -85,7 +85,7 @@ macOS ties that permission to the app's code signature, so the Makefile signs th
 
 Release downloads are signed ad-hoc, so updating to a new release may ask for Location access again.
 
-If you denied access, re-enable it in System Settings ▸ Privacy & Security ▸ Location Services, or reset it with `tccutil reset Location io.github.skidank.whyfi`.
+If you denied access, open System Settings ▸ Privacy & Security ▸ Location Services, make sure Location Services is on, and turn WhyFi back on. (`tccutil reset` can't reset Location access; macOS manages it outside the privacy database `tccutil` edits.)
 
 ### Releases
 
