@@ -120,3 +120,7 @@ Support/
 - Per-network noise isn't available; scoring uses your connection's noise floor (or −95 dBm when you're not connected).
 - Channel utilization and client counts appear only for APs that advertise a BSS Load element.
 - The signal of 6 GHz radios that were only *reported* by another AP is estimated. Reported radios on other devices, such as distant mesh nodes, are listed but not scored.
+
+## License
+
+[MIT](LICENSE). The bundled vendor list is derived from the IEEE MA-L registry (see Data and privacy above).
