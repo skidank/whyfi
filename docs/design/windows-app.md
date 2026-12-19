@@ -55,7 +55,7 @@ Windows app (C#, WinUI 3)          Mac app (SwiftUI)
 A Swift target built as a DLL (a `.library(type: .dynamic)` product declared only for Windows builds), exposing a few C functions that exchange UTF-8 JSON:
 
 - `create(ouiTable)` / `destroy`: the vendor table text is passed in, so it isn't tied to the Mac app bundle;
-- `applySweep`: a sweep in the existing export format, with `frequencyMHz` accepted in place of band and channel, and width optional;
+- `applySweep`: a sweep as the Windows scanner sees it (centre frequency, no width);
 - `updateLink`, `setOptions` (score window id, include DFS, exclude own network);
 - `state`: records, rankings, strip scores, own BSSIDs and vendors as one document;
 - `free` for every returned string.
@@ -67,6 +67,53 @@ Rules:
 - **Errors** come back as a JSON error object, never as an empty result.
 - **Threading.** All bridge calls come from the Windows app's UI thread. The scan thread only produces sweep JSON and hands it to the UI thread. `destroy` runs only after the scan loop has stopped. No locks needed in the bridge.
 - The bridge also builds on macOS for testing, so its tests run in `make test` as well as on Windows CI.
+
+#### Bridge schema, version 1
+
+C functions (all strings UTF-8, NUL-terminated; every returned string is freed with `whyfi_free`):
+
+| Function | Returns |
+|---|---|
+| `void* whyfi_create(const char* ouiTSV)` | session handle, never null |
+| `void whyfi_destroy(void*)` | |
+| `char* whyfi_apply_sweep(void*, const char* json)` | `{"version":1,"ok":true,"accepted":n,"rejected":m}` or an error |
+| `char* whyfi_update_link(void*, const char* json)` | `{"version":1,"ok":true}` or an error |
+| `char* whyfi_set_options(void*, const char* json)` | `{"version":1,"ok":true}` or an error |
+| `char* whyfi_state(void*)` | the state document |
+| `void whyfi_free(char*)` | |
+
+Error: `{"version":1,"error":"message"}`. Times are Unix seconds (double), so neither side parses date strings. Bands are ids `"ghz2_4"`, `"ghz5"`, `"ghz6"`; widths are MHz integers; grades are `"A"`…`"F"`; score windows are `"now"`, `"fiveMinutes"`, `"fifteenMinutes"`, `"hour"`, `"session"`.
+
+Sweep in:
+
+```json
+{"version": 1, "time": 1766160000.5, "observations": [
+  {"bssid": "02:00:00:00:00:01", "ssid": "Example" | null, "rssi": -61,
+   "frequencyMHz": 5180, "beaconInterval": 100, "security": "WPA2" | null,
+   "ieData": "<base64>" | null}]}
+```
+
+An observation whose frequency isn't a known channel, or whose RSSI is outside −127…0, is skipped and counted in `rejected` rather than failing the sweep. A malformed document fails the whole call.
+
+Link in: `{"version": 1, "ssid": "Example" | null, "bssid": "02:00:00:00:00:01" | null}`. Noise is not reported on Windows, so the default noise floor applies.
+
+Options in: `{"version": 1, "scoreWindow": "fifteenMinutes", "includeDFS": true, "excludeOwn": true}`.
+
+State out:
+
+```json
+{"version": 1, "sweepCount": 12, "lastSweep": 1766160000.5 | null, "windowSamples": 12,
+ "noiseFloorDBm": -95, "ownBSSIDs": ["02:00:00:00:00:01"],
+ "networks": [{"bssid": "...", "ssid": "..." | null, "displaySSID": "...", "vendor": "Ubiquiti*" | null,
+   "band": "ghz5", "primary": 36, "widthMHz": 80, "rangeLabel": "36–48", "lowMHz": 5170, "highMHz": 5250,
+   "rssi": -61, "smoothedRSSI": -60.4, "generation": "Wi-Fi 6", "security": "WPA2",
+   "stationCount": 3 | null, "utilization": 0.12 | null, "isOwn": false, "isStale": false,
+   "isReported": false, "reportedBy": "..." | null, "firstSeen": 1766160000, "lastSeen": 1766160000}],
+ "rankings": [{"band": "ghz5", "widthMHz": 80, "scores": [<score>, ...]}],
+ "channelScores": [{"band": "ghz5", "scores": [<score>, ...]}]}
+```
+
+`<score>`: `{"band", "primary", "widthMHz", "rangeLabel", "lowMHz", "highMHz", "noiseRiseDB", "peakNoiseRiseDB" | null, "contenders", "utilization" | null, "overlapping", "isDFS", "isPSC", "grade", "samples"}`. Rankings are best first.
 
 ### 3. Windows scanner (C#)
 
