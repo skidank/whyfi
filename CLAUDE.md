@@ -8,7 +8,7 @@ Wi-Fi analyzer that recommends the best AP channel: a macOS app (SwiftUI + CoreW
 - `make test` — unit tests (Swift Testing). Run after any change to `WhyFiCore` or `WhyFiBridge`.
 - Windows app: builds only on Windows, in CI (`.github/workflows/windows-core.yml` runs `Windows/build.ps1`). The C# library and its tests (`Windows/WhyFi.Shared`, `Windows/WhyFi.Tests`) also build on a Mac: `docker run --rm -v "$PWD/Windows":/src -w /src mcr.microsoft.com/dotnet/sdk:10.0 dotnet test --project WhyFi.Tests`.
 - `swift build` — quick compile check (debug, no bundle).
-- Releases: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml` (tests, universal app stamped via `make build VERSION=…`, ad-hoc signed on the runner) and creates a **draft** GitHub Release. Actions there are pinned by commit SHA.
+- Releases: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml` (tests, universal Mac app stamped via `make build VERSION=…` and ad-hoc signed on the runner, unsigned Windows zip via `Windows/build.ps1 -Version …`) and creates a **draft** GitHub Release with both. Actions there are pinned by commit SHA.
 - `make icon` — regenerate `Support/AppIcon.icns` (committed; `make build` doesn't rebuild it) after editing `Support/Icon/make-icon.swift`.
 
 ## Architecture
@@ -28,7 +28,6 @@ Put new logic in `WhyFiCore` with tests where possible; keep the app layer thin.
 - `scanForNetworks` blocks ~7 s for a real sweep and then serves cached results for ~12 s (returning in <0.1 s). The scan loop treats calls longer than 1 s as fresh sweeps and ignores cache hits after the first.
 - `cachedScanResults` is a growing union of everything seen recently, so don't treat it as "now".
 - `CWNetwork.noiseMeasurement` is 0 except for the associated network.
-- Windows' WLAN API reports no channel width, channel number or noise: the bridge maps centre frequency to a channel, and the core infers width from the HT/VHT/HE/EHT operation IEs (`ChannelPlan.inferredWidth`).
 - CoreWLAN's `CWChannelWidth` tops out at 160 MHz; 320 MHz comes only from the EHT Operation IE.
 - APs derive extra BSSIDs (guest SSIDs, other radios) by setting the locally-administered bit and tweaking octets. Own-network detection and vendor inference rely on this.
 
@@ -39,8 +38,9 @@ Put new logic in `WhyFiCore` with tests where possible; keep the app layer thin.
 - Keep toolbar items from pushing each other around: the window title is removed (`.toolbar(removing: .title)`) so the status pill can size to its content.
 - SourceKit often reports "No such module 'WhyFiCore'" in editors; that's a false positive. `swift build` is the source of truth.
 - Strict Swift 6 concurrency is on. All CoreWLAN calls go through `WiFiScanner`'s single serial queue; `link()` skips (returns nil) while a scan is running rather than waiting behind it.
-- `Scorer`'s `noiseFloorDBm` is per 20 MHz; scoring scales it by channel width. `AppModel.noiseFloor` normalizes the link's measured noise to 20 MHz.
+- `Scorer`'s `noiseFloorDBm` is per 20 MHz; scoring scales it by channel width. `Session.noiseFloor` normalizes the link's measured noise to 20 MHz.
 - Saved `locations.json` must keep decoding across releases: `ChannelScore.init(from:)` uses `decodeIfPresent` for anything added later, and `LocationStore` moves an unreadable file aside instead of overwriting it.
+- Windows' WLAN API (per its docs; not yet seen on hardware) reports no channel width, channel number or noise: the bridge maps centre frequency to a channel, and the core infers width from the HT/VHT/HE/EHT operation IEs (`ChannelPlan.inferredWidth`).
 - An unpackaged WinUI app needs `App.xaml`: without any XAML the build makes no resource index (`.pri`), and `XamlControlsResources` fails at startup.
 - Synthetic clicks via accessibility automation don't trigger `SpatialTapGesture` on the spectrum `Canvas`; test spectrum click and hover with a real mouse.
 
