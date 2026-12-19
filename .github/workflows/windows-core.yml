@@ -1,0 +1,28 @@
+# Builds WhyFiCore and runs its unit tests on Windows, to check that the
+# Foundation-only core stays portable. The scanner and app are macOS-only and
+# are left out of the package on other platforms (see Package.swift).
+#
+# Swift 6.4 or newer: the open-source Swift 6.2 toolchain (tried on Linux)
+# fails to type-check one test that Xcode's 6.2 accepts.
+# Third-party actions are pinned by commit SHA (tag in the trailing comment).
+name: Windows core
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - run: swift --version
+      - name: Build and test WhyFiCore
+        run: swift test
