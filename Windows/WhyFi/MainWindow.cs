@@ -359,15 +359,21 @@ public sealed class MainWindow : Window
             // Rebuilding closes an open dropdown, so only do it when the set of bands changes.
             _bandBoxBands = heard;
             _bandBox.Items.Clear();
-            foreach (var b in heard) _bandBox.Items.Add(new ComboBoxItem { Tag = b, Content = new TextBlock() });
+            foreach (var b in heard) _bandBox.Items.Add(new ComboBoxItem { Tag = b });
         }
         foreach (ComboBoxItem item in _bandBox.Items)
         {
             var b = (string)item.Tag;
-            // A TextBlock, updated in place: the closed box shows the selected item's own element, whereas a string
-            // Content is copied into the box face only when the selection changes, so its count would go stale.
-            ((TextBlock)item.Content).Text = $"{Bands.Label(b)} ({s.Networks.Count(n => n.Band == b && !n.IsStale)})";
-            if (b == _band && !ReferenceEquals(_bandBox.SelectedItem, item)) _bandBox.SelectedItem = item;
+            var text = $"{Bands.Label(b)} ({s.Networks.Count(n => n.Band == b && !n.IsStale)})";
+            var changed = item.Content as string != text;
+            item.Content = text;
+            // The closed box copies the selected item's text only when the selection changes, so re-select an item
+            // whose text changed. The SelectionChanged handler ignores the null and the unchanged band.
+            if (b == _band && (changed || !ReferenceEquals(_bandBox.SelectedItem, item)) && !_bandBox.IsDropDownOpen)
+            {
+                _bandBox.SelectedItem = null;
+                _bandBox.SelectedItem = item;
+            }
         }
 
         var networksView = _band;
