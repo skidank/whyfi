@@ -199,8 +199,10 @@ public enum ChannelPlan {
         return starts.first { (primary >= $0) && (primary < $0 + span) }
     }
 
-    /// Refines a CoreWLAN-reported channel with what the beacon's operation elements say.
-    public static func spec(band: Band, primary: Int, reportedWidth: ChannelWidth, ies: InformationElements?) -> ChannelSpec {
+    /// Refines a scanner-reported channel with what the beacon's operation elements say. With no reported
+    /// width (Windows reports none) the width comes from the operation elements alone.
+    public static func spec(band: Band, primary: Int, reportedWidth: ChannelWidth?, ies: InformationElements?) -> ChannelSpec {
+        let reportedWidth = reportedWidth ?? inferredWidth(band: band, ies: ies)
         guard let ies else { return spec(band: band, primary: primary, width: reportedWidth) }
 
         // EHT is the only way to see 320 MHz (CoreWLAN tops out at 160).
@@ -232,5 +234,44 @@ public enum ChannelPlan {
             }
             return spec(band: band, primary: primary, width: reportedWidth)
         }
+    }
+    /// Channel width from the beacon's operation elements, for scanners that don't report one.
+    /// 80+80 comes back as 160; `spec` then splits it into its two segments.
+    public static func inferredWidth(band: Band, ies: InformationElements?) -> ChannelWidth {
+        guard let ies else { return .w20 }
+        let ht40: ChannelWidth = ies.ht.map { $0.secondaryOffset != .none } == true ? .w40 : .w20
+        switch band {
+        case .ghz2_4:
+            return ht40
+        case .ghz5:
+            // VHT Operation: 0 = 20/40 (from HT), 1 = 80, or 160 / 80+80 when CCFS1 is set; 2 and 3 are the
+            // deprecated 160 and 80+80 encodings.
+            guard let vht = ies.vht else { return ht40 }
+            switch vht.width {
+            case 0: return ht40
+            case 1: return vht.ccfs1 > 0 ? .w160 : .w80
+            default: return .w160
+            }
+        case .ghz6:
+            if let eht = ies.eht, eht.width == 4 { return .w320 }
+            if let he = ies.he6GHz { return [.w20, .w40, .w80, .w160][min(he.width, 3)] }
+            return .w20
+        }
+    }
+
+    /// Band and 20 MHz channel number for a primary channel's centre frequency, or nil if it isn't one
+    /// of the channels WhyFi knows (6 GHz channel 2, off the 20 MHz grid, is left out). Windows reports frequency rather than a channel number.
+    public static func channel(centerMHz f: Int) -> (band: Band, channel: Int)? {
+        let candidate: (Band, Int)
+        switch f {
+        case 2484: candidate = (.ghz2_4, 14)
+        case 2412...2472: candidate = (.ghz2_4, (f - 2407) / 5)
+        case 5955...7115: candidate = (.ghz6, (f - 5950) / 5)
+        case 5150...5925: candidate = (.ghz5, (f - 5000) / 5)
+        default: return nil
+        }
+        guard centerMHz(band: candidate.0, channel: candidate.1) == Double(f),
+              candidate.1 == 14 || twentyMHzChannels(candidate.0).contains(candidate.1) else { return nil }
+        return candidate
     }
 }

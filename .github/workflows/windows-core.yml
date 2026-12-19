@@ -1,11 +1,12 @@
-# Builds WhyFiCore and runs its unit tests on Windows, to check that the
-# Foundation-only core stays portable. The scanner and app are macOS-only and
-# are left out of the package on other platforms (see Package.swift).
+# Builds and tests the Windows app on every push: the Swift core and bridge, a check of the wlanapi.h struct
+# offsets the scanner hard-codes, the C# tests, then the packaged app with its smoke test. The zip is
+# uploaded as a workflow artifact, which is how a Windows build gets tried before any release.
+# The scanner and Mac app are macOS-only and left out of the package on other platforms (see Package.swift).
 #
-# Swift 6.4 or newer: the open-source Swift 6.2 toolchain (tried on Linux)
-# fails to type-check one test that Xcode's 6.2 accepts.
+# Swift 6.4 or newer: the open-source Swift 6.2 toolchain (tried on Linux) fails to type-check one test
+# that Xcode's 6.2 accepts.
 # Third-party actions are pinned by commit SHA (tag in the trailing comment).
-name: Windows core
+name: Windows
 
 on:
   push:
@@ -17,12 +18,30 @@ permissions:
 jobs:
   test:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
       - run: swift --version
-      - name: Build and test WhyFiCore
+      - name: Swift tests (core and bridge)
         run: swift test
+      - name: Check wlanapi.h struct offsets
+        run: clang -fsyntax-only Windows/layout-check.c
+      - name: C# tests
+        working-directory: Windows
+        run: dotnet test --project WhyFi.Tests
+      - name: Build, package and smoke-test the app
+        run: ./Windows/build.ps1 -Version 0.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: WhyFi-Windows-x64
+          path: build/WhyFi-Windows-x64-0.0.0.zip
+          if-no-files-found: error
