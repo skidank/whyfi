@@ -2,7 +2,7 @@
 
 # WhyFi
 
-**A macOS Wi-Fi analyzer that tells you which channel to put your access point on.**
+**A Wi-Fi analyzer for macOS and Windows that tells you which channel to put your access point on.**
 
 WhyFi continuously scans the 2.4, 5 and 6 GHz bands with your Mac's own Wi-Fi card, draws every nearby network on a spectrum view, and scores each channel by how much interference it would see. Instead of eyeballing overlapping curves, you get a graded recommendation for each channel width, and you can compare scans taken at different spots in your home to find the channel that works everywhere.
 
@@ -36,9 +36,11 @@ WhyFi can only measure what your Mac hears, so run it near where your AP sits, o
 
 ## Requirements
 
-- macOS 26 or later
-- To build from source: Xcode 26 or later (Swift 6.2 toolchain), or the matching Command Line Tools
-- A Mac with Wi-Fi. 6 GHz scanning needs a Wi-Fi 6E (or newer) card.
+- macOS 26 or later, or Windows 10/11 (x64; ARM PCs run it under emulation)
+- To build from source: Xcode 26 or later (Swift 6.2 toolchain), or the matching Command Line Tools. The Windows app needs Swift 6.4 or newer, the .NET 10 SDK and Visual Studio's C++ tools; see [`Windows/build.ps1`](Windows/build.ps1).
+- Wi-Fi hardware. 6 GHz scanning needs a Wi-Fi 6E (or newer) card.
+
+The Windows app is newer and so far has the scanning, network table, recommendations, channel ranking and connection panel; the spectrum view, saved locations, details panel and export are Mac-only for now.
 
 ## Install
 
@@ -53,6 +55,18 @@ click **Open Anyway**, or run once in Terminal:
 ```sh
 xattr -dr com.apple.quarantine /Applications/WhyFi.app
 ```
+
+**Windows:** unzip `WhyFi-Windows-x64-<version>.zip` anywhere and run `WhyFi.exe`
+from the `WhyFi` folder. Nothing else needs installing. The app isn't
+code-signed, so SmartScreen warns on first launch: click **More info ▸ Run
+anyway**. If **Smart App Control** is on (Windows Security ▸ App & browser
+control), Windows blocks unsigned apps outright and WhyFi won't start.
+
+Windows 11 shows Wi-Fi networks to apps only with location access: allow it when
+Windows asks, or turn on **Settings ▸ Privacy & security ▸ Location ▸ Location
+services** and **Let desktop apps access your location**. WhyFi never reads
+your location. Windows doesn't report noise, so the Windows app scores against
+a −95 dBm noise floor, and it shows each band once it has heard a network on it.
 
 ## Building
 
@@ -91,26 +105,35 @@ If you denied access, open System Settings ▸ Privacy & Security ▸ Location S
 
 Pushing a version tag (`git tag v1.2.3 && git push origin v1.2.3`) runs
 [`.github/workflows/release.yml`](.github/workflows/release.yml): it runs the
-tests, builds a universal (Apple silicon + Intel) app stamped with the tag's
-version, and attaches it to a **draft** GitHub Release, which is published by
-hand after a check.
+tests, builds a universal (Apple silicon + Intel) Mac app and the Windows app,
+both stamped with the tag's version, and attaches them to a **draft** GitHub
+Release, which is published by hand after a check. If either build fails, no
+draft is made. Every push also builds the Windows zip in
+[`.github/workflows/windows-core.yml`](.github/workflows/windows-core.yml), downloadable from the run's artifacts.
 
 ## Project layout
 
 ```
 Sources/
-  WhyFiCore/   Pure Swift: channel plan, beacon (IE) parsing, network model, scoring, location comparison, vendor lookup
-  WhyFiScan/   CoreWLAN scanner and Location permission handling
-  WhyFiApp/    SwiftUI app: spectrum, tables, recommendations, locations; bundled OUI vendor list
+  WhyFiCore/   Pure Swift: channel plan, beacon (IE) parsing, network model, scanning session, scoring, location comparison, vendor lookup
+  WhyFiBridge/ C interface (JSON in and out) to WhyFiCore for the Windows app, built as WhyFiBridge.dll
+  WhyFiScan/   CoreWLAN scanner and Location permission handling (macOS)
+  WhyFiApp/    SwiftUI app: spectrum, tables, recommendations, locations; bundled OUI vendor list (macOS)
 Tests/
-  WhyFiCoreTests/  Unit tests for everything in WhyFiCore
+  WhyFiCoreTests/    Unit tests for everything in WhyFiCore
+  WhyFiBridgeTests/  The bridge's C interface, and its JSON contract with the Windows app
+Windows/
+  WhyFi/         WinUI 3 app (C#)
+  WhyFi.Shared/  wlanapi scanner, sweep building and the bridge client (C#, tested on any OS)
+  WhyFi.Tests/   C# tests and the bridge contract fixtures
+  build.ps1      Build, package and smoke-test the Windows app
 Support/
   Info.plist, AppIcon.icns, Icon/make-icon.swift
 ```
 
 ## Data and privacy
 
-- Scanning happens locally through Apple's CoreWLAN framework. Nothing is sent anywhere.
+- Scanning happens locally through Apple's CoreWLAN framework (on Windows, the WLAN API). Nothing is sent anywhere.
 - Saved locations are stored in `~/Library/Application Support/WhyFi/locations.json`.
 - The vendor database (`Sources/WhyFiApp/Resources/oui.tsv`) is derived from the [IEEE MA-L registry](https://standards-oui.ieee.org/).
 
