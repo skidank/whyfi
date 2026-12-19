@@ -95,44 +95,11 @@ $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch 'swift' 
 try {
     Write-Host '==> Launch test (WhyFi.exe with no Wi-Fi, 30 s)'
     $started = Get-Date
-    $env:WHYFI_TRACE = '1'
     $p = Start-Process (Join-Path $out 'WhyFi.exe') -PassThru
-    $env:WHYFI_TRACE = $null
     $exited = $p.WaitForExit(30000)
     if (-not $exited) { $p.Kill(); $p.WaitForExit() }
 } finally { $env:PATH = $savedPath }
 if (Test-Path $log) { Get-Content $log | Write-Host }
-# TEMP diagnostics
-Get-ChildItem $out -Recurse -Filter *.pri | ForEach-Object { Write-Host "PRI: $($_.FullName) $($_.Length)" }
-$makepri = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter makepri.exe -ErrorAction SilentlyContinue | Where-Object FullName -match 'x64' | Select-Object -First 1
-if ($makepri) {
-    Get-ChildItem $out -Filter *.pri | ForEach-Object {
-        & $makepri.FullName dump /if $_.FullName /of "$env:TEMP\$($_.BaseName).xml" /o | Out-Null
-        $x = Get-Content "$env:TEMP\$($_.BaseName).xml" -Raw
-        Write-Host "PRI $($_.Name): $($x.Length) chars, InfoBar mentions: $(([regex]::Matches($x, 'InfoBar')).Count), MUX resources: $(([regex]::Matches($x, 'Microsoft.UI.Xaml')).Count)"
-        [regex]::Matches($x, 'name="[^"]*InfoBar[^"]*"') | Select-Object -First 5 | ForEach-Object { Write-Host "   $($_.Value)" }
-    }
-}
-Get-ChildItem $out -Filter *.pri -Recurse | Select-Object -First 0 | Out-Null
-foreach ($exp in 'noloops') {
-    Remove-Item $log -ErrorAction SilentlyContinue
-    $env:WHYFI_EXP = $exp; $env:WHYFI_TRACE = '1'
-    $q = Start-Process (Join-Path $out 'WhyFi.exe') -PassThru
-    $env:WHYFI_EXP = $null; $env:WHYFI_TRACE = $null
-    $gone = $q.WaitForExit(12000)
-    if (-not $gone) { $q.Kill(); $q.WaitForExit() }
-    Write-Host "EXP $exp -> $(if ($gone) { "CRASHED $($q.ExitCode)" } else { 'stayed up' })"
-    if (Test-Path $log) { Get-Content $log | Where-Object { $_ -match 'TRACE (ShowInfo|IsOpen|resource|binding)' } | Select-Object -First 6 | Write-Host }
-}
-$cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
-Write-Host "CDB: $cdb"
-if ($cdb) {
-    $env:WHYFI_TRACE = '1'
-    $dbg = Start-Process $cdb.FullName -ArgumentList @('-g', '-G', '-logo', "$env:TEMP\cdb.txt", '-c', '"g; .echo CRASHED; !analyze -v; .exr -1; kn 40; q"', (Join-Path $out 'WhyFi.exe')) -PassThru
-    $env:WHYFI_TRACE = $null
-    if (-not $dbg.WaitForExit(240000)) { $dbg.Kill(); Write-Host 'cdb timed out' }
-    Get-Content "$env:TEMP\cdb.txt" | Select-Object -Last 250 | ForEach-Object { Write-Host "CDB| $_" }
-}
 if ($exited) {
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started } -ErrorAction SilentlyContinue |
         Where-Object { $_.Message -match 'WhyFi' } | ForEach-Object { Write-Host "[$($_.ProviderName) $($_.Id)] $($_.Message)" }
