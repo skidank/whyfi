@@ -17,7 +17,7 @@ struct LocationsView: View {
                     Button("Save", action: save)
                         .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || !model.canSaveLocation)
                 }
-                Text("Saves the current \(model.scoreWindow == .now ? "live" : model.scoreWindow.rawValue) scores (\(model.windowSampleCount) sweep\(model.windowSampleCount == 1 ? "" : "s")). Wait for a few sweeps first.")
+                Text("Saves the current \(model.scoreWindow == .now ? "live" : model.scoreWindow.label) scores (\(model.windowSampleCount) sweep\(model.windowSampleCount == 1 ? "" : "s")). Wait for a few sweeps first.")
                     .font(.caption2).foregroundStyle(.secondary)
                 List {
                     ForEach(model.locations.snapshots) { snap in

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One BSS as seen in one scan. Plain value copy of a CWNetwork.
+/// One BSS as seen in one scan, as the platform scanner reported it.
 public struct ScanObservation: Codable, Sendable, Hashable {
     public var bssid: String
     public var ssid: String?
@@ -9,14 +9,15 @@ public struct ScanObservation: Codable, Sendable, Hashable {
     public var noise: Int
     public var band: Band
     public var channel: Int
-    public var width: ChannelWidth
+    /// Width the scanner reported. nil when it can't tell (Windows); the core then infers it from the IEs.
+    public var width: ChannelWidth?
     public var beaconInterval: Int
     public var security: String
     public var countryCode: String?
     public var ieData: Data?
 
     public init(bssid: String, ssid: String?, rssi: Int, noise: Int, band: Band, channel: Int,
-                width: ChannelWidth, beaconInterval: Int, security: String, countryCode: String?, ieData: Data?) {
+                width: ChannelWidth?, beaconInterval: Int, security: String, countryCode: String?, ieData: Data?) {
         self.bssid = bssid
         self.ssid = ssid
         self.rssi = rssi

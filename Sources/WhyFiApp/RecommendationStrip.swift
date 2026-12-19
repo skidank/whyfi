@@ -16,7 +16,7 @@ struct RecommendationStrip: View {
                 }
                 Spacer()
                 Picker("Score over", selection: $model.scoreWindow) {
-                    ForEach(ScoreWindow.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(ScoreWindow.allCases) { Text($0.label).tag($0) }
                 }
                 .fixedSize()
                 .help("Average scores over recent sweeps so neighbours that come and go are counted fairly")

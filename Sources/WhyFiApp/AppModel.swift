@@ -10,27 +10,30 @@ final class AppModel {
     let location = LocationGate()
     @ObservationIgnored private let scanner = WiFiScanner()
 
-    private(set) var network = NetworkModel()
+    /// Shared session logic (networks, history, scoring); this class adds the Mac scan loop and UI state.
+    private(set) var session: Session
     private(set) var link: LinkStatus?
     private(set) var linkHistory: [RSSISample] = []
-    private(set) var rankings: [Band: [ChannelWidth: [ChannelScore]]] = [:]
-    /// Score of every 20 MHz channel, for the strip under the spectrum.
-    private(set) var channelScores: [Band: [ChannelScore]] = [:]
-    private(set) var ownBSSIDs: Set<String> = []
     private(set) var isScanning = false
     private(set) var lastError: String?
-    /// All candidate scores for the current window (unfiltered by DFS), what a saved location captures.
-    private(set) var windowScores: [ChannelScore] = []
-    private(set) var vendors: [String: Vendor] = [:]
     /// Bands the Wi-Fi card can use; nil until the card has been asked.
     private(set) var supportedBands: Set<Band>?
     let locations = LocationStore()
 
     var isPaused = false { didSet { isPaused ? stop() : start() } }
     var scanInterval: Double = 20
-    var includeDFS = true { didSet { rescore() } }
-    var excludeOwn = true { didSet { rescore() } }
-    var scoreWindow: ScoreWindow = .fifteenMinutes { didSet { rescore() } }
+    var includeDFS: Bool {
+        get { session.includeDFS }
+        set { session.includeDFS = newValue }
+    }
+    var excludeOwn: Bool {
+        get { session.excludeOwn }
+        set { session.excludeOwn = newValue }
+    }
+    var scoreWindow: ScoreWindow {
+        get { session.scoreWindow }
+        set { session.scoreWindow = newValue }
+    }
     var showStale = true
     var band: Band = .ghz5 { didSet { bandChosen = true } }
     var selectedWidth: [Band: ChannelWidth] = [.ghz2_4: .w20, .ghz5: .w80, .ghz6: .w160]
@@ -38,27 +41,22 @@ final class AppModel {
     /// A channel the user picked from the ranking; overrides the best one in the spectrum highlight.
     var pinnedSpec: ChannelSpec?
 
-    @ObservationIgnored private var candidates: [ChannelSpec] = []
-    @ObservationIgnored private var recentSweeps: [Sweep] = []
-    /// Raw per-sweep interferers (all BSSes, own included; filtered at scoring time).
-    @ObservationIgnored private var interfererHistory: [(time: Date, interferers: [Interferer])] = []
-    @ObservationIgnored private let vendorDB: VendorDatabase = {
-        guard let url = Bundle.module.url(forResource: "oui", withExtension: "tsv"),
-              let tsv = try? String(contentsOf: url, encoding: .utf8) else { return VendorDatabase(tsv: "") }
-        return VendorDatabase(tsv: tsv)
-    }()
-    static let historyCapacity = 1080
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var linkTask: Task<Void, Never>?
     @ObservationIgnored private var bandChosen = false
 
     init() {
+        let vendorDB: VendorDatabase = {
+            guard let url = Bundle.module.url(forResource: "oui", withExtension: "tsv"),
+                  let tsv = try? String(contentsOf: url, encoding: .utf8) else { return VendorDatabase(tsv: "") }
+            return VendorDatabase(tsv: tsv)
+        }()
+        session = Session(vendorDB: vendorDB)
         Task { [weak self] in
             guard let self else { return }
             let supported = await scanner.supportedCandidates()
-            candidates = Scorer.recommendable(supported.isEmpty ? Scorer.defaultCandidates() : supported)
-            supportedBands = Set(candidates.map(\.band))
-            rescore()
+            session.setCandidates(supported)
+            supportedBands = Set(session.candidates.map(\.band))
         }
         startLinkPolling()
     }
@@ -105,23 +103,10 @@ final class AppModel {
     }
 
     private func apply(_ sweep: Sweep) {
-        network.apply(sweep)
-        recentSweeps.append(sweep)
-        if recentSweeps.count > 90 { recentSweeps.removeFirst() }
-        interfererHistory.append((sweep.time, interferers(smoothed: false, excluding: [])))
-        if interfererHistory.count > Self.historyCapacity { interfererHistory.removeFirst() }
-        updateVendors()
-        rescore()
-    }
-
-    private func updateVendors() {
-        let ids = Array(network.records.keys)
-        for id in ids where vendors[id] == nil {
-            if let v = vendorDB.vendor(for: id, siblings: ids) { vendors[id] = v }
-        }
-        for r in network.reported.values where vendors[r.id] == nil {
-            if let v = vendorDB.vendor(for: r.id, siblings: ids + [r.reportedBy].compactMap { $0 }) { vendors[r.id] = v }
-        }
+        // The link's noise feeds the noise floor; refreshing it here rather than on every 2 s link poll keeps
+        // the session (and every view reading it) from changing between sweeps.
+        if let l = link { session.updateLink(ssid: l.ssid, bssid: l.bssid, noise: l.noise, width: l.width) }
+        session.apply(sweep)
     }
 
     private func startLinkPolling() {
@@ -135,65 +120,32 @@ final class AppModel {
     }
 
     private func updateLink(_ l: LinkStatus) {
-        let changed = l.bssid != link?.bssid
+        if l.ssid != link?.ssid || l.bssid != link?.bssid {
+            session.updateLink(ssid: l.ssid, bssid: l.bssid, noise: l.noise, width: l.width)
+        }
         link = l
         if l.isAssociated {
             linkHistory.append(RSSISample(time: l.time, rssi: l.rssi))
             if linkHistory.count > 1800 { linkHistory.removeFirst() }
         }
         if !bandChosen, let b = l.band { band = b }
-        if changed { rescore() }
     }
 
-    // MARK: - Scoring
+    // MARK: - Session state
 
-    /// Per-20 MHz noise floor: the link's measured noise, normalized from the link's width.
-    var noiseFloor: Double {
-        guard let l = link, l.noise != 0 else { return Scorer.defaultNoiseFloorDBm }
-        return Double(l.noise) - 10 * log10(Double(l.width?.rawValue ?? 20) / 20)
-    }
-
-    private func interferers(smoothed: Bool, excluding own: Set<String>) -> [Interferer] {
-        (network.active + network.activeReported)
-            .filter { $0.isScorable && !own.contains($0.id) }
-            .map { Interferer(id: $0.id, spec: $0.spec, rssi: $0.rssi(smoothed: smoothed),
-                              utilization: $0.ies?.bssLoad?.channelUtilization) }
-    }
-
-    private static let stripSpecs: [ChannelSpec] = Band.allCases.flatMap { b in
-        ChannelPlan.twentyMHzChannels(b).map { ChannelPlan.spec(band: b, primary: $0, width: .w20) }
-    }
-
-    func rescore() {
-        ownBSSIDs = network.ownBSSIDs(connectedSSID: link?.ssid, connectedBSSID: link?.bssid)
-        let excluded = excludeOwn ? ownBSSIDs : []
-        let all = candidates + Self.stripSpecs
-        let scores: [ChannelScore]
-        switch scoreWindow {
-        case .now:
-            let live = interferers(smoothed: true, excluding: excluded)
-            scores = all.map { Scorer.score($0, against: live, noiseFloorDBm: noiseFloor) }
-        default:
-            let cutoff = scoreWindow.seconds.map { (network.lastSweep ?? .now).addingTimeInterval(-$0) } ?? .distantPast
-            let sweeps = interfererHistory.filter { $0.time >= cutoff }.map { $0.interferers.filter { !excluded.contains($0.id) } }
-            scores = Scorer.aggregate(all, over: sweeps, noiseFloorDBm: noiseFloor)
-        }
-        windowScores = Array(scores.prefix(candidates.count))
-        rankings = Scorer.rank(windowScores, includeDFS: includeDFS)
-        channelScores = Dictionary(grouping: scores.dropFirst(candidates.count), by: \.spec.band)
-    }
-
-    var windowSampleCount: Int { network.sweepCount == 0 ? 0 : windowScores.first?.samples ?? 0 }
-    var canSaveLocation: Bool { network.sweepCount > 0 && !windowScores.isEmpty }
+    var network: NetworkModel { session.network }
+    var rankings: [Band: [ChannelWidth: [ChannelScore]]] { session.rankings }
+    var channelScores: [Band: [ChannelScore]] { session.channelScores }
+    var ownBSSIDs: Set<String> { session.ownBSSIDs }
+    var windowScores: [ChannelScore] { session.windowScores }
+    var vendors: [String: Vendor] { session.vendors }
+    var windowSampleCount: Int { session.windowSampleCount }
+    var canSaveLocation: Bool { session.canSaveLocation }
 
     // MARK: - Locations
 
     func saveLocation(named name: String) {
-        let nets = (network.active + network.activeReported).map {
-            LocationSnapshot.Network(bssid: $0.id, ssid: $0.latest.ssid, vendor: vendors[$0.id]?.label, spec: $0.spec,
-                                     rssi: Int($0.smoothedRSSI.rounded()), isOwn: ownBSSIDs.contains($0.id))
-        }
-        locations.add(LocationSnapshot(name: name, date: .now, sweeps: windowSampleCount, scores: windowScores, networks: nets))
+        locations.add(session.locationSnapshot(named: name, date: .now))
     }
 
     // MARK: - Derived
@@ -222,10 +174,10 @@ final class AppModel {
     }
 
     var records: [BSSRecord] {
-        (Array(network.records.values) + network.reported.values).filter { showStale || !$0.isStale }
+        session.allRecords.filter { showStale || !$0.isStale }
     }
 
-    var selectedRecord: BSSRecord? { selectedBSSID.flatMap { network.records[$0] ?? network.reported[$0] } }
+    var selectedRecord: BSSRecord? { selectedBSSID.flatMap { session.record($0) } }
 
     func isOwn(_ r: BSSRecord) -> Bool { ownBSSIDs.contains(r.id) }
 
@@ -242,29 +194,9 @@ final class AppModel {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
         do {
-            try enc.encode(recentSweeps).write(to: url)
+            try enc.encode(session.recentSweeps).write(to: url)
         } catch {
             lastError = "Export failed: \(error.localizedDescription)"
-        }
-    }
-}
-
-enum ScoreWindow: String, CaseIterable, Identifiable {
-    case now = "Now"
-    case fiveMinutes = "5 min"
-    case fifteenMinutes = "15 min"
-    case hour = "1 hour"
-    case session = "Whole session"
-
-    var id: String { rawValue }
-
-    /// nil for `now` (live smoothed values) and `session` (everything recorded).
-    var seconds: TimeInterval? {
-        switch self {
-        case .now, .session: nil
-        case .fiveMinutes: 300
-        case .fifteenMinutes: 900
-        case .hour: 3600
         }
     }
 }
