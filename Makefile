@@ -20,7 +20,7 @@ build:
 	fi
 	cp Support/AppIcon.icns $(APP)/Contents/Resources/
 	cp -R $(BIN)/WhyFi_WhyFiApp.bundle $(APP)/Contents/Resources/
-	codesign --force --sign "$(IDENTITY)" --identifier com.skidank.WhyFi $(APP)
+	codesign --force --sign "$(IDENTITY)" --identifier io.github.skidank.whyfi $(APP)
 
 run: build
 	open $(APP)
