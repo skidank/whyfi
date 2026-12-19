@@ -49,6 +49,9 @@ public class ViewLogicTests
         Assert.Equal("Scanning…", ViewLogic.Status(null, DateTimeOffset.UnixEpoch));
         var s = Fixture();
         Assert.Equal("Sweep 1 · 9 s ago", ViewLogic.Status(s, DateTimeOffset.FromUnixTimeMilliseconds((long)(s.LastSweep!.Value * 1000) + 9_500)));
+        var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(s.LastSweep!.Value * 1000));
+        Assert.Equal("Sweep 1 · 0 s ago · 2 networks skipped (unknown channel)", ViewLogic.Status(s, at, 2));
+        Assert.Equal("Sweep 1 · 0 s ago · 1 network skipped (unknown channel)", ViewLogic.Status(s, at, 1));
         Assert.Equal("1200 Mbps", ViewLogic.Rate(1_200_000));
         Assert.Equal("—", ViewLogic.Rate(0));
     }

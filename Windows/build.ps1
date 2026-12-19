@@ -75,7 +75,7 @@ $missing = $required | Where-Object { -not (Test-Path (Join-Path $out $_)) }
 if ($missing) { throw "Missing from the package: $($missing -join ', ')" }
 
 # 5. Smoke test: launch the packaged app with the Swift toolchain off PATH.
-$log = Join-Path $env:TEMP 'whyfi-self-test.log'
+$log = Join-Path $env:TEMP 'whyfi.log'
 Remove-Item $log -ErrorAction SilentlyContinue
 $savedPath = $env:PATH
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch 'swift' }) -join ';'

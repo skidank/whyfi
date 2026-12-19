@@ -13,8 +13,9 @@ public sealed class ScanException(ScanErrorKind kind, string message) : Exceptio
 public sealed record ScanResult(List<RawBss> Entries, Dictionary<string, string> SecurityBySsid,
                                 DateTimeOffset Started, TimeSpan Duration, bool ScanCompleted);
 
-/// Wraps wlanapi.dll. Like the Mac's WiFiScanner, every Wlan call goes through one lock, so a link poll
-/// never interleaves with a scan. Native data is copied into byte arrays and parsed by WlanLayout.
+/// Wraps wlanapi.dll. Every Wlan call goes through one lock, so calls from the scan and link threads never
+/// interleave; the lock is not held while waiting for a scan to finish, so link polls continue during a scan.
+/// Native data is copied into byte arrays and parsed by WlanLayout.
 [SupportedOSPlatform("windows")]
 public sealed partial class WlanScanner : IDisposable
 {
@@ -61,8 +62,17 @@ public sealed partial class WlanScanner : IDisposable
     {
         Check(WlanOpenHandle(2, IntPtr.Zero, out _, out _handle), "open the Wi-Fi service");
         _callback = OnNotification;
-        Check(WlanRegisterNotification(_handle, SourceAcm, true, Marshal.GetFunctionPointerForDelegate(_callback),
-                                       IntPtr.Zero, IntPtr.Zero, out _), "register for scan notifications");
+        try
+        {
+            Check(WlanRegisterNotification(_handle, SourceAcm, true, Marshal.GetFunctionPointerForDelegate(_callback),
+                                           IntPtr.Zero, IntPtr.Zero, out _), "register for scan notifications");
+        }
+        catch
+        {
+            // The caller retries; don't leak a handle per attempt.
+            WlanCloseHandle(_handle, IntPtr.Zero);
+            throw;
+        }
     }
 
     static void Check(uint code, string what)
@@ -137,8 +147,8 @@ public sealed partial class WlanScanner : IDisposable
         }
     }
 
-    /// Reads the current connection (null when not connected). Returns false, without waiting, when a scan
-    /// holds the lock; callers keep their last value then.
+    /// Reads the current connection (null when not connected). Returns false when another Wlan call holds the
+    /// lock for more than 200 ms; callers keep their last value then.
     public bool TryReadConnection(out RawConnection? connection)
     {
         connection = null;

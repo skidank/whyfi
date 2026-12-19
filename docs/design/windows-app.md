@@ -48,7 +48,7 @@ Windows app (C#, WinUI 3)          Mac app (SwiftUI)
 - **Session.** Today `AppModel` (Mac app layer) holds logic both apps need: applying sweeps, the per-sweep interferer history and its cap, rescoring for the chosen window, own-network detection, the vendor cache, and building a location snapshot. That logic moves, unchanged, into a new `Session` value type in the core, together with `ScoreWindow` (keyed by an id, not its display label). `AppModel` keeps only Mac concerns (scan loop timing, CoreWLAN, Location authorization, save panel) and forwards to `Session`. The Mac app's behaviour does not change.
 - **Frequency to channel.** A `ChannelPlan` function from centre frequency to (band, channel), since Windows reports frequency.
 - **Width from IEs.** When the scanner reports no width, the core infers it from the beacon's operation elements it already parses: HT secondary offset (40 MHz), VHT/HE operation channel width and centre segments (80/160/80+80), HE 6 GHz and EHT operation (up to 320). `ScanObservation.width` becomes optional; a missing width means "infer". Old exports and saved files, where it is always present, decode as before. On the Mac nothing changes, since CoreWLAN always reports a width.
-- **No traps on scanner input.** A Swift crash inside the DLL kills the Windows app with no error to show. Code reachable from scanner input or saved files gets its force-unwraps replaced with guarded code (e.g. `Observation.swift:151`, `Locations.swift:71`), with tests feeding truncated and malformed IE bytes.
+- **No traps on scanner input.** A Swift crash inside the DLL kills the Windows app with no error to show. The bridge rejects out-of-range input (unknown frequencies, implausible RSSI) before it reaches the core, and tests feed truncated and malformed IE bytes through the parser and width inference. The core's remaining force-unwraps (`Observation.swift`, `Locations.swift:71`, `Scoring.swift`) were audited: each follows a check that guarantees the value exists, so they were kept rather than rewritten in shared Mac code.
 
 ### 2. WhyFiBridge: a small C interface
 
@@ -82,7 +82,7 @@ C functions (all strings UTF-8, NUL-terminated; every returned string is freed w
 | `char* whyfi_state(void*)` | the state document |
 | `void whyfi_free(char*)` | |
 
-Error: `{"version":1,"error":"message"}`. Times are Unix seconds (double), so neither side parses date strings. Bands are ids `"ghz2_4"`, `"ghz5"`, `"ghz6"`; widths are MHz integers; grades are `"A"`…`"F"`; score windows are `"now"`, `"fiveMinutes"`, `"fifteenMinutes"`, `"hour"`, `"session"`.
+Error: `{"version":1,"error":"message"}`. A value shown as `| null` may also be omitted; readers treat a missing key as null. Times are Unix seconds (double), so neither side parses date strings. Bands are ids `"ghz2_4"`, `"ghz5"`, `"ghz6"`; widths are MHz integers; grades are `"A"`…`"F"`; score windows are `"now"`, `"fiveMinutes"`, `"fifteenMinutes"`, `"hour"`, `"session"`.
 
 Sweep in:
 

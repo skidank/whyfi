@@ -3,24 +3,30 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace WhyFi;
 
-/// `WhyFi.exe --self-test`, run by CI on the packaged app: shows a XAML window (so the Windows App SDK
-/// runtime loads), runs a canned sweep through the Swift bridge, checks the result and exits 0 on success.
-/// Needs no Wi-Fi. Writes what it did to %TEMP%\whyfi-self-test.log, since a GUI app has no console.
+/// `WhyFi.exe --self-test`, run by CI on the packaged app: runs a canned sweep through the Swift bridge, renders
+/// the real main window from the result (so the Windows App SDK runtime and every view load), opens the Wi-Fi
+/// API (so its bindings resolve), and exits 0 on success. Needs no Wi-Fi. Writes what it did to
+/// %TEMP%\whyfi.log, since a GUI app has no console.
 static class SelfTest
 {
-    static readonly string LogPath = Path.Combine(Path.GetTempPath(), "whyfi-self-test.log");
+    static readonly string LogPath = Path.Combine(Path.GetTempPath(), "whyfi.log");
 
     public static void Log(string line) =>
         File.AppendAllText(LogPath, $"{DateTimeOffset.Now:O} {line}{Environment.NewLine}");
 
     public static Window Run()
     {
-        var window = new Window { Content = new TextBlock { Text = "WhyFi self-test" } };
-        window.Activate();
+        Window window = new Window { Content = new TextBlock { Text = "WhyFi self-test" } };
         var code = 0;
         try
         {
-            Check();
+            var state = Check();
+            var main = new MainWindow(startLoops: false);
+            main.Show(state);
+            main.Activate();
+            window = main;
+            Log("main window rendered");
+            CheckWlanBindings();
             Log("PASS");
         }
         catch (Exception e)
@@ -33,7 +39,23 @@ static class SelfTest
         return window;
     }
 
-    static void Check()
+    /// Opening the Wi-Fi API resolves its P/Invoke bindings. The CI runner has no Wi-Fi (the WLAN service may not
+    /// even run), so a ScanException is fine; a missing entry point or marshalling failure is not.
+    static void CheckWlanBindings()
+    {
+        try
+        {
+            using var scanner = new WlanScanner();
+            scanner.TryReadConnection(out _);
+            Log("Wi-Fi API opened");
+        }
+        catch (ScanException e)
+        {
+            Log($"Wi-Fi API reachable, no Wi-Fi here: {e.Message}");
+        }
+    }
+
+    static StateDoc Check()
     {
         var oui = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "oui.tsv"));
         Expect(oui.Length > 100_000, $"OUI table looks truncated ({oui.Length} chars)");
@@ -59,6 +81,7 @@ static class SelfTest
         Expect(n!.WidthMHz == 80 && n.StationCount == 3 && n.IsOwn, $"network decoded wrong: {n}");
         Expect(ViewLogic.Ranking(s, "ghz5", 80).Count > 0, "no 5 GHz 80 MHz ranking");
         Log($"bridge OK: {s.Networks.Count} networks, {s.Rankings.Count} rankings, OUI table {oui.Length} chars");
+        return s;
     }
 
     static void Expect(bool ok, string what)

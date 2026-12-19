@@ -47,17 +47,17 @@ public sealed class MainWindow : Window
         ("#", 28), ("Channel", 90), ("Grade", 48), ("Rise", 60), ("Peak", 60), ("Busy APs", 66), ("Util.", 56), ("", 50),
     ];
 
-    public MainWindow()
+    /// `startLoops: false` is for the self-test, which renders a canned state without scanning.
+    public MainWindow(bool startLoops = true)
     {
         Title = "WhyFi";
         AppWindow.Resize(new SizeInt32(1400, 860));
-        string? ouiError = null;
         string? oui = null;
         try { oui = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "oui.tsv")); }
-        catch (Exception e) { ouiError = $"Vendor names unavailable: couldn't read oui.tsv ({e.Message})."; }
+        catch (Exception e) { _ouiError = $"Vendor names unavailable: couldn't read oui.tsv ({e.Message})."; }
         _bridge = new BridgeSession(oui);
         Content = BuildLayout();
-        if (ouiError != null) ShowInfo(InfoBarSeverity.Warning, ouiError);
+        HideInfo();
         Closed += (_, _) =>
         {
             _stop.Cancel();
@@ -65,8 +65,19 @@ public sealed class MainWindow : Window
             // The scan loop runs on the UI thread and checks _stop before every bridge call, so no call is in flight.
             _bridge.Dispose();
         };
+        if (!startLoops) return;
         _ = ScanLoop();
         _ = LinkLoop();
+    }
+
+    readonly string? _ouiError;
+    int _lastRejected;
+
+    /// Renders a state without scanning (self-test).
+    public void Show(StateDoc state)
+    {
+        _state = state;
+        Render();
     }
 
     UIElement BuildLayout()
@@ -168,7 +179,12 @@ public sealed class MainWindow : Window
         _info.IsOpen = true;
     }
 
-    void HideInfo() => _info.IsOpen = false;
+    /// Clears scan messages; a missing vendor table stays reported.
+    void HideInfo()
+    {
+        if (_ouiError != null) ShowInfo(InfoBarSeverity.Warning, _ouiError);
+        else _info.IsOpen = false;
+    }
 
     sealed class OpenLocationSettings : System.Windows.Input.ICommand
     {
@@ -216,7 +232,7 @@ public sealed class MainWindow : Window
                 _lastEntries = result.Entries;
                 if (_policy.ShouldApply(sweep.Fresh))
                 {
-                    _bridge.ApplySweep(sweep.Json);
+                    (_, _lastRejected) = _bridge.ApplySweep(sweep.Json);
                     HideInfo();
                 }
                 else if (_policy.ShowNoFreshResults)
@@ -243,7 +259,7 @@ public sealed class MainWindow : Window
     {
         while (!_stop.IsCancellationRequested)
         {
-            _status.Text = ViewLogic.Status(_state, DateTimeOffset.UtcNow);
+            UpdateStatus();
             if (_scanner is { } scanner)
             {
                 try
@@ -297,36 +313,67 @@ public sealed class MainWindow : Window
 
     // MARK: - Rendering
 
+    void UpdateStatus() => _status.Text = ViewLogic.Status(_state, DateTimeOffset.UtcNow, _lastRejected);
+
+    /// Rebuilding a list's items resets its scroll position; this keeps the user where they were.
+    static void KeepScroll(ListView list, Action rebuild)
+    {
+        var sv = FindScrollViewer(list);
+        var offset = sv?.VerticalOffset ?? 0;
+        rebuild();
+        if (sv == null || offset == 0) return;
+        list.UpdateLayout();
+        sv.ChangeView(null, offset, null, disableAnimation: true);
+    }
+
+    static ScrollViewer? FindScrollViewer(DependencyObject d)
+    {
+        if (d is ScrollViewer sv) return sv;
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+            if (FindScrollViewer(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(d, i)) is { } found) return found;
+        return null;
+    }
+
+    List<string> _bandBoxBands = [];
+
     void Render()
     {
         var s = _state;
-        _status.Text = ViewLogic.Status(s, DateTimeOffset.UtcNow);
+        UpdateStatus();
         if (s == null) return;
 
         var heard = ViewLogic.HeardBands(s);
         var connectedBand = s.Networks.FirstOrDefault(n => n.Bssid == _connection?.Bssid)?.Band;
         _band = ViewLogic.ChooseBand(heard, _band, connectedBand);
-        _bandBox.Items.Clear();
-        foreach (var b in heard)
+        if (!heard.SequenceEqual(_bandBoxBands))
         {
-            var count = s.Networks.Count(n => n.Band == b && !n.IsStale);
-            var item = new ComboBoxItem { Content = $"{Bands.Label(b)} ({count})", Tag = b };
-            _bandBox.Items.Add(item);
-            if (b == _band) _bandBox.SelectedItem = item;
+            // Rebuilding closes an open dropdown, so only do it when the set of bands changes.
+            _bandBoxBands = heard;
+            _bandBox.Items.Clear();
+            foreach (var b in heard) _bandBox.Items.Add(new ComboBoxItem { Tag = b });
+        }
+        foreach (ComboBoxItem item in _bandBox.Items)
+        {
+            var b = (string)item.Tag;
+            item.Content = $"{Bands.Label(b)} ({s.Networks.Count(n => n.Band == b && !n.IsStale)})";
+            if (b == _band && !ReferenceEquals(_bandBox.SelectedItem, item)) _bandBox.SelectedItem = item;
         }
 
-        _networks.Items.Clear();
-        foreach (var n in s.Networks.Where(n => n.Band == _band).OrderByDescending(n => n.Rssi))
+        KeepScroll(_networks, () =>
         {
-            var cells = new List<string>
+            _networks.Items.Clear();
+            foreach (var n in s.Networks.Where(n => n.Band == _band).OrderByDescending(n => n.Rssi))
             {
-                (n.IsOwn ? "● " : "") + n.DisplaySSID + (n.IsReported ? " (reported)" : ""),
-                n.Bssid, n.Vendor ?? "—", Bands.Label(n.Band), n.RangeLabel, $"{n.WidthMHz}",
-                $"{n.Rssi} dBm", n.Generation, n.Security,
-                n.StationCount?.ToString() ?? "—", n.Utilization is { } u ? $"{u:P0}" : "—",
-            };
-            _networks.Items.Add(Row(NetworkColumns, cells, n.IsStale ? 0.45 : 1, bold: n.IsOwn));
-        }
+                var cells = new List<string>
+                {
+                    (n.IsOwn ? "● " : "") + n.DisplaySSID + (n.IsReported ? " (reported)" : ""),
+                    n.Bssid, n.Vendor ?? "—", Bands.Label(n.Band), n.RangeLabel, $"{n.WidthMHz}",
+                    $"{n.Rssi} dBm", n.Generation, n.Security,
+                    n.StationCount?.ToString() ?? "—", n.Utilization is { } u ? $"{u:P0}" : "—",
+                };
+                _networks.Items.Add(Row(NetworkColumns, cells, n.IsStale ? 0.45 : 1, bold: n.IsOwn));
+            }
+        });
 
         RenderRecommendations(s);
         RenderConnection();
@@ -335,9 +382,9 @@ public sealed class MainWindow : Window
     void RenderRecommendations(StateDoc s)
     {
         _strip.Children.Clear();
-        _ranking.Items.Clear();
         if (_band == null)
         {
+            _ranking.Items.Clear();
             _stripTitle.Text = "Waiting for the first scan…";
             _rankingTitle.Text = "";
             return;
@@ -361,18 +408,23 @@ public sealed class MainWindow : Window
 
         var windowLabel = (_windowBox.SelectedItem as ComboBoxItem)?.Tag as string == "now" ? "Noise rise now" : "Average noise rise";
         _rankingTitle.Text = $"{Bands.Label(_band)} · {width} MHz channels, best first ({windowLabel.ToLowerInvariant()}, {s.WindowSamples} sweeps)";
-        var rank = 1;
-        foreach (var c in ViewLogic.Ranking(s, _band, width))
+        var shownBand = _band;
+        KeepScroll(_ranking, () =>
         {
-            var flags = string.Join(" ", new[] { c.IsDFS ? "DFS" : null, c.IsPSC ? "PSC" : null }.OfType<string>());
-            var cells = new List<string>
+            _ranking.Items.Clear();
+            var rank = 1;
+            foreach (var c in ViewLogic.Ranking(s, shownBand, width))
             {
-                $"{rank++}", c.RangeLabel, c.Grade, $"{c.NoiseRiseDB:0.0} dB",
-                c.PeakNoiseRiseDB is { } p ? $"{p:0.0} dB" : "—", $"{c.Contenders}",
-                c.Utilization is { } u ? $"{u:P0}" : "—", flags,
-            };
-            _ranking.Items.Add(Row(RankingColumns, cells, bold: rank == 2));
-        }
+                var flags = string.Join(" ", new[] { c.IsDFS ? "DFS" : null, c.IsPSC ? "PSC" : null }.OfType<string>());
+                var cells = new List<string>
+                {
+                    $"{rank++}", c.RangeLabel, c.Grade, $"{c.NoiseRiseDB:0.0} dB",
+                    c.PeakNoiseRiseDB is { } p ? $"{p:0.0} dB" : "—", $"{c.Contenders}",
+                    c.Utilization is { } u ? $"{u:P0}" : "—", flags,
+                };
+                _ranking.Items.Add(Row(RankingColumns, cells, bold: rank == 2));
+            }
+        });
     }
 
     void RenderConnection()

@@ -33,11 +33,14 @@ public static class ViewLogic
     public static List<ScoreDoc> Ranking(StateDoc s, string band, int width) =>
         s.Rankings.FirstOrDefault(r => r.Band == band && r.WidthMHz == width)?.Scores ?? [];
 
-    public static string Status(StateDoc? s, DateTimeOffset now)
+    /// `skipped`: networks in the last sweep the core couldn't place (unknown frequency or implausible signal).
+    /// Shown so a driver quirk that hides networks is visible rather than silent.
+    public static string Status(StateDoc? s, DateTimeOffset now, int skipped = 0)
     {
         if (s?.LastSweep is not { } last) return "Scanning…";
         var ago = Math.Max(0, (int)(now.ToUnixTimeMilliseconds() / 1000.0 - last));
-        return $"Sweep {s.SweepCount} · {ago} s ago";
+        var text = $"Sweep {s.SweepCount} · {ago} s ago";
+        return skipped > 0 ? $"{text} · {skipped} network{(skipped == 1 ? "" : "s")} skipped (unknown channel)" : text;
     }
 
     public static string Rate(long kbps) => kbps <= 0 ? "—" : $"{kbps / 1000.0:0.#} Mbps";
