@@ -95,7 +95,9 @@ $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch 'swift' 
 try {
     Write-Host '==> Launch test (WhyFi.exe with no Wi-Fi, 30 s)'
     $started = Get-Date
+    $env:WHYFI_TRACE = '1'
     $p = Start-Process (Join-Path $out 'WhyFi.exe') -PassThru
+    $env:WHYFI_TRACE = $null
     $exited = $p.WaitForExit(30000)
     if (-not $exited) { $p.Kill(); $p.WaitForExit() }
 } finally { $env:PATH = $savedPath }

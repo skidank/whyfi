@@ -10,6 +10,11 @@ public partial class App : Application
     {
         InitializeComponent();
         UnhandledException += (_, e) => SelfTest.Log($"Unhandled: {e.Exception}");
+        if (Environment.GetEnvironmentVariable("WHYFI_TRACE") == "1")
+        {
+            AppDomain.CurrentDomain.FirstChanceException += (_, e) => SelfTest.Log($"TRACE first-chance: {e.Exception.GetType()}: {e.Exception.Message}\n{Environment.StackTrace}");
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => SelfTest.Log($"TRACE domain unhandled: {e.ExceptionObject}");
+        }
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
