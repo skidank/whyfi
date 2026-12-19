@@ -7,6 +7,7 @@ macOS Wi-Fi analyzer (SwiftUI + CoreWLAN) that recommends the best AP channel. S
 - `make run` — build, assemble and sign `build/WhyFi.app`, then launch it. Use this to check UI changes.
 - `make test` — unit tests (Swift Testing). Run after any change to `WhyFiCore`.
 - `swift build` — quick compile check (debug, no bundle).
+- Releases: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml` (tests, universal app stamped via `make build VERSION=…`, ad-hoc signed on the runner) and creates a **draft** GitHub Release. Actions there are pinned by commit SHA.
 - `make icon` — regenerate `Support/AppIcon.icns` (committed; `make build` doesn't rebuild it) after editing `Support/Icon/make-icon.swift`.
 
 ## Architecture

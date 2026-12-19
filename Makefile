@@ -2,14 +2,22 @@ APP      := build/WhyFi.app
 # First Apple Development identity in the keychain, else ad-hoc ("-"). Override with `make IDENTITY="..."`.
 # A real identity keeps macOS from re-asking for Location access after every rebuild.
 IDENTITY ?= $(or $(shell security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $$2; exit}'),-)
-BIN      := $(shell swift build -c release --show-bin-path)
+ARCHS    := --arch arm64 --arch x86_64
+BIN      := $(shell swift build -c release $(ARCHS) --show-bin-path)
+# Optional: `make build VERSION=1.2.3` stamps the bundle's version (the release
+# workflow passes the tag). Left empty, Info.plist's own version is used.
+VERSION  ?=
 
 .PHONY: build run test clean icon
 build:
-	swift build -c release
+	swift build -c release $(ARCHS)
 	rm -rf $(APP) && mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp $(BIN)/WhyFiApp $(APP)/Contents/MacOS/WhyFi
 	cp Support/Info.plist $(APP)/Contents/Info.plist
+	@if [ -n "$(VERSION)" ]; then \
+		plutil -replace CFBundleShortVersionString -string "$(VERSION)" $(APP)/Contents/Info.plist && \
+		plutil -replace CFBundleVersion -string "$(VERSION)" $(APP)/Contents/Info.plist; \
+	fi
 	cp Support/AppIcon.icns $(APP)/Contents/Resources/
 	cp -R $(BIN)/WhyFi_WhyFiApp.bundle $(APP)/Contents/Resources/
 	codesign --force --sign "$(IDENTITY)" --identifier com.skidank.WhyFi $(APP)
