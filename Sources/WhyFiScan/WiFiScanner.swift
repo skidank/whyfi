@@ -34,7 +34,7 @@ public struct ScanResult: Sendable {
 /// Wraps CoreWLAN. All CW objects stay inside this type; callers only see value types.
 /// CoreWLAN makes no thread-safety promises, so every call goes through one serial queue.
 public final class WiFiScanner: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.skidank.WhyFi.wlan")
+    private let queue = DispatchQueue(label: "io.github.skidank.whyfi.wlan")
     private let client = CWWiFiClient.shared()
     /// Scans enqueued or running (a count, since pause/resume can leave two queued), so link polls can skip
     /// instead of queueing behind a ~7 s sweep.
